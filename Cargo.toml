@@ -1,6 +1,6 @@
 [package]
 name = "polars-parquet-format"
-version = "0.1.0"
+version = "0.1.1"
 authors = [
   "Apache Thrift contributors <dev@thrift.apache.org>",
   "Jorge Leitao <jorgecarleitao@gmail.com>",
@@ -20,7 +20,7 @@ async-trait = { version = "0.1", optional = true }
 futures = { version = "0.3.25", optional = true }
 
 [dev-dependencies]
-tokio = "1.26"
+tokio = { version = "1.26", features = ["macros", "rt"] }
 
 [features]
 async = ["futures", "async-trait"]

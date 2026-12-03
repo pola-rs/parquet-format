@@ -54,6 +54,8 @@ mod tests {
                             distinct_count: Some(0),
                             max_value: Some(vec![]),
                             min_value: Some(vec![]),
+                            is_max_value_exact: None,
+                            is_min_value_exact: None,
                         }),
                         encoding_stats: Some(vec![PageEncodingStats {
                             page_type: PageType::DATA_PAGE,
@@ -61,6 +63,8 @@ mod tests {
                             count: 1,
                         }]),
                         bloom_filter_offset: None,
+                        bloom_filter_length: None,
+                        size_statistics: None,
                     }),
                     offset_index_offset: None,
                     offset_index_length: None,
@@ -138,6 +142,8 @@ mod tests {
                     distinct_count: Some(0),
                     max_value: Some(vec![]),
                     min_value: Some(vec![]),
+                    is_max_value_exact: None,
+                    is_min_value_exact: None,
                 }),
             }),
             index_page_header: Some(IndexPageHeader {}),
@@ -161,6 +167,8 @@ mod tests {
                     distinct_count: Some(0),
                     max_value: Some(vec![]),
                     min_value: Some(vec![]),
+                    is_max_value_exact: None,
+                    is_min_value_exact: None,
                 }),
             }),
         }
@@ -196,5 +204,76 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result, metadata);
+    }
+
+    fn geo_schema_element(name: &str, logical_type: LogicalType) -> SchemaElement {
+        SchemaElement {
+            type_: Some(Type::BYTE_ARRAY),
+            type_length: None,
+            repetition_type: Some(FieldRepetitionType::OPTIONAL),
+            name: name.to_string(),
+            num_children: None,
+            converted_type: None,
+            scale: None,
+            precision: None,
+            field_id: None,
+            logical_type: Some(logical_type),
+        }
+    }
+
+    fn geo_schema() -> Vec<SchemaElement> {
+        vec![
+            geo_schema_element("geometry", LogicalType::GEOMETRY(GeometryType::new(None))),
+            geo_schema_element(
+                "geometry_crs",
+                LogicalType::GEOMETRY(GeometryType::new("EPSG:4326".to_string())),
+            ),
+            geo_schema_element(
+                "geography",
+                LogicalType::GEOGRAPHY(GeographyType::new(None, None)),
+            ),
+            geo_schema_element(
+                "geography_crs_algorithm",
+                LogicalType::GEOGRAPHY(GeographyType::new(
+                    "EPSG:4326".to_string(),
+                    EdgeInterpolationAlgorithm::KARNEY,
+                )),
+            ),
+        ]
+    }
+
+    #[test]
+    fn basic_geo() {
+        for element in geo_schema() {
+            let mut writer = vec![];
+            let mut protocol = thrift::protocol::TCompactOutputProtocol::new(&mut writer);
+            element.write_to_out_protocol(&mut protocol).unwrap();
+
+            let mut prot =
+                thrift::protocol::TCompactInputProtocol::new(writer.as_slice(), usize::MAX);
+            let result = SchemaElement::read_from_in_protocol(&mut prot).unwrap();
+            assert_eq!(result, element);
+        }
+    }
+
+    #[cfg(feature = "async")]
+    #[tokio::test]
+    #[allow(clippy::needless_return)]
+    async fn async_geo() {
+        for element in geo_schema() {
+            let mut writer = vec![];
+            let mut protocol = thrift::protocol::TCompactOutputStreamProtocol::new(&mut writer);
+            element
+                .write_to_out_stream_protocol(&mut protocol)
+                .await
+                .unwrap();
+
+            let mut prot =
+                thrift::protocol::TCompactInputStreamProtocol::new(writer.as_slice(), usize::MAX);
+            let result = SchemaElement::stream_from_in_protocol(&mut prot)
+                .await
+                .unwrap();
+            assert_eq!(result, element);
+        }
     }
 }
