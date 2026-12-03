@@ -398,6 +398,91 @@ impl From<&FieldRepetitionType> for i32 {
     }
 }
 
+/// Edge interpolation algorithm for Geography logical type
+#[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct EdgeInterpolationAlgorithm(pub i32);
+
+impl EdgeInterpolationAlgorithm {
+    pub const SPHERICAL: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(0);
+    pub const VINCENTY: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(1);
+    pub const THOMAS: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(2);
+    pub const ANDOYER: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(3);
+    pub const KARNEY: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(4);
+    pub const ENUM_VALUES: &'static [Self] = &[
+        Self::SPHERICAL,
+        Self::VINCENTY,
+        Self::THOMAS,
+        Self::ANDOYER,
+        Self::KARNEY,
+    ];
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub fn write_to_out_protocol<T: TOutputProtocol>(
+        &self,
+        o_prot: &mut T,
+    ) -> thrift::Result<usize> {
+        o_prot.write_i32(self.0)
+    }
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    #[cfg(feature = "async")]
+    pub async fn write_to_out_stream_protocol<T: TOutputStreamProtocol>(
+        &self,
+        o_prot: &mut T,
+    ) -> thrift::Result<usize> {
+        o_prot.write_i32(self.0).await
+    }
+}
+
+impl ReadThrift for EdgeInterpolationAlgorithm {
+    fn read_from_in_protocol<T: TInputProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<EdgeInterpolationAlgorithm> {
+        let enum_value = i_prot.read_i32()?;
+        Ok(EdgeInterpolationAlgorithm::from(enum_value))
+    }
+}
+
+#[cfg(feature = "async")]
+#[async_trait]
+impl AsyncReadThrift for EdgeInterpolationAlgorithm {
+    async fn stream_from_in_protocol<T: TInputStreamProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<EdgeInterpolationAlgorithm> {
+        let enum_value = i_prot.read_i32().await?;
+        Ok(EdgeInterpolationAlgorithm::from(enum_value))
+    }
+}
+
+impl From<i32> for EdgeInterpolationAlgorithm {
+    fn from(i: i32) -> Self {
+        match i {
+            0 => EdgeInterpolationAlgorithm::SPHERICAL,
+            1 => EdgeInterpolationAlgorithm::VINCENTY,
+            2 => EdgeInterpolationAlgorithm::THOMAS,
+            3 => EdgeInterpolationAlgorithm::ANDOYER,
+            4 => EdgeInterpolationAlgorithm::KARNEY,
+            _ => EdgeInterpolationAlgorithm(i),
+        }
+    }
+}
+
+impl From<&i32> for EdgeInterpolationAlgorithm {
+    fn from(i: &i32) -> Self {
+        EdgeInterpolationAlgorithm::from(*i)
+    }
+}
+
+impl From<EdgeInterpolationAlgorithm> for i32 {
+    fn from(e: EdgeInterpolationAlgorithm) -> i32 {
+        e.0
+    }
+}
+
+impl From<&EdgeInterpolationAlgorithm> for i32 {
+    fn from(e: &EdgeInterpolationAlgorithm) -> i32 {
+        e.0
+    }
+}
+
 /// Encodings supported by Parquet.  Not all encodings are valid for all types.  These
 /// enums are also used to specify the encoding of definition and repetition levels.
 /// See the accompanying doc for the details of the more complicated encodings.
@@ -3431,6 +3516,317 @@ impl AsyncReadThrift for BsonType {
 }
 
 //
+// GeometryType
+//
+
+/// Embedded Geometry logical type annotation
+///
+/// Geospatial features in the Well-Known Binary (WKB) format and edges interpolation
+/// is always linear/planar.
+///
+/// A custom CRS can be set by the crs field. If unset, it defaults to "OGC:CRS84",
+/// which means that the geometries must be stored in longitude, latitude based on
+/// the WGS84 datum.
+///
+/// Allowed for physical type: BYTE_ARRAY.
+///
+/// See Geospatial.md for details.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct GeometryType {
+    pub crs: Option<String>,
+}
+
+impl GeometryType {
+    pub fn new<F1>(crs: F1) -> GeometryType
+    where
+        F1: Into<Option<String>>,
+    {
+        GeometryType { crs: crs.into() }
+    }
+
+    pub fn read_from_in_protocol<T: TInputProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<GeometryType> {
+        ReadThrift::read_from_in_protocol(i_prot)
+    }
+
+    #[cfg(feature = "async")]
+    pub async fn stream_from_in_protocol<T: TInputStreamProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<GeometryType> {
+        AsyncReadThrift::stream_from_in_protocol(i_prot).await
+    }
+
+    pub fn write_to_out_protocol<T: TOutputProtocol>(
+        &self,
+        o_prot: &mut T,
+    ) -> thrift::Result<usize> {
+        let mut written = 0;
+        let struct_ident = TStructIdentifier::new("GeometryType");
+        written += o_prot.write_struct_begin(&struct_ident)?;
+        if let Some(ref fld_var) = self.crs {
+            written += o_prot.write_field_begin(&TFieldIdentifier::new("crs", TType::String, 1))?;
+            written += o_prot.write_string(fld_var)?;
+            written += o_prot.write_field_end()?;
+        }
+        written += o_prot.write_field_stop()?;
+        written += o_prot.write_struct_end()?;
+        Ok(written)
+    }
+    #[cfg(feature = "async")]
+    pub async fn write_to_out_stream_protocol<T: TOutputStreamProtocol>(
+        &self,
+        o_prot: &mut T,
+    ) -> thrift::Result<usize> {
+        let mut written = 0;
+        let struct_ident = TStructIdentifier::new("GeometryType");
+        written += o_prot.write_struct_begin(&struct_ident).await?;
+        if let Some(ref fld_var) = self.crs {
+            written += o_prot
+                .write_field_begin(&TFieldIdentifier::new("crs", TType::String, 1))
+                .await?;
+            written += o_prot.write_string(fld_var).await?;
+            written += o_prot.write_field_end()?;
+        }
+        written += o_prot.write_field_stop().await?;
+        written += o_prot.write_struct_end()?;
+        Ok(written)
+    }
+}
+
+impl ReadThrift for GeometryType {
+    fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<GeometryType> {
+        i_prot.read_struct_begin()?;
+        let mut f_1: Option<String> = None;
+        loop {
+            let field_ident = i_prot.read_field_begin()?;
+            if field_ident.field_type == TType::Stop {
+                break;
+            }
+            let field_id = field_id(&field_ident)?;
+            match field_id {
+                1 => {
+                    let val = i_prot.read_string()?;
+                    f_1 = Some(val);
+                }
+                _ => {
+                    i_prot.skip(field_ident.field_type)?;
+                }
+            };
+            i_prot.read_field_end()?;
+        }
+        i_prot.read_struct_end()?;
+        let ret = GeometryType { crs: f_1 };
+        Ok(ret)
+    }
+}
+
+#[cfg(feature = "async")]
+#[async_trait]
+impl AsyncReadThrift for GeometryType {
+    async fn stream_from_in_protocol<T: TInputStreamProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<GeometryType> {
+        i_prot.read_struct_begin().await?;
+        let mut f_1: Option<String> = None;
+        loop {
+            let field_ident = i_prot.read_field_begin().await?;
+            if field_ident.field_type == TType::Stop {
+                break;
+            }
+            let field_id = field_id(&field_ident)?;
+            match field_id {
+                1 => {
+                    let val = i_prot.read_string().await?;
+                    f_1 = Some(val);
+                }
+                _ => {
+                    i_prot.skip(field_ident.field_type).await?;
+                }
+            };
+            i_prot.read_field_end().await?;
+        }
+        i_prot.read_struct_end().await?;
+        let ret = GeometryType { crs: f_1 };
+        Ok(ret)
+    }
+}
+
+//
+// GeographyType
+//
+
+/// Embedded Geography logical type annotation
+///
+/// Geospatial features in the WKB format with an explicit (non-linear/non-planar)
+/// edges interpolation algorithm.
+///
+/// A custom geographic CRS can be set by the crs field, where longitudes are
+/// bound by [-180, 180] and latitudes are bound by [-90, 90]. If unset, the CRS
+/// defaults to "OGC:CRS84".
+///
+/// An optional algorithm can be set to correctly interpret edges interpolation
+/// of the geometries. If unset, the algorithm defaults to SPHERICAL.
+///
+/// Allowed for physical type: BYTE_ARRAY.
+///
+/// See Geospatial.md for details.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct GeographyType {
+    pub crs: Option<String>,
+    pub algorithm: Option<EdgeInterpolationAlgorithm>,
+}
+
+impl GeographyType {
+    pub fn new<F1, F2>(crs: F1, algorithm: F2) -> GeographyType
+    where
+        F1: Into<Option<String>>,
+        F2: Into<Option<EdgeInterpolationAlgorithm>>,
+    {
+        GeographyType {
+            crs: crs.into(),
+            algorithm: algorithm.into(),
+        }
+    }
+
+    pub fn read_from_in_protocol<T: TInputProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<GeographyType> {
+        ReadThrift::read_from_in_protocol(i_prot)
+    }
+
+    #[cfg(feature = "async")]
+    pub async fn stream_from_in_protocol<T: TInputStreamProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<GeographyType> {
+        AsyncReadThrift::stream_from_in_protocol(i_prot).await
+    }
+
+    pub fn write_to_out_protocol<T: TOutputProtocol>(
+        &self,
+        o_prot: &mut T,
+    ) -> thrift::Result<usize> {
+        let mut written = 0;
+        let struct_ident = TStructIdentifier::new("GeographyType");
+        written += o_prot.write_struct_begin(&struct_ident)?;
+        if let Some(ref fld_var) = self.crs {
+            written += o_prot.write_field_begin(&TFieldIdentifier::new("crs", TType::String, 1))?;
+            written += o_prot.write_string(fld_var)?;
+            written += o_prot.write_field_end()?;
+        }
+        if let Some(ref fld_var) = self.algorithm {
+            written +=
+                o_prot.write_field_begin(&TFieldIdentifier::new("algorithm", TType::I32, 2))?;
+            written += fld_var.write_to_out_protocol(o_prot)?;
+            written += o_prot.write_field_end()?;
+        }
+        written += o_prot.write_field_stop()?;
+        written += o_prot.write_struct_end()?;
+        Ok(written)
+    }
+    #[cfg(feature = "async")]
+    pub async fn write_to_out_stream_protocol<T: TOutputStreamProtocol>(
+        &self,
+        o_prot: &mut T,
+    ) -> thrift::Result<usize> {
+        let mut written = 0;
+        let struct_ident = TStructIdentifier::new("GeographyType");
+        written += o_prot.write_struct_begin(&struct_ident).await?;
+        if let Some(ref fld_var) = self.crs {
+            written += o_prot
+                .write_field_begin(&TFieldIdentifier::new("crs", TType::String, 1))
+                .await?;
+            written += o_prot.write_string(fld_var).await?;
+            written += o_prot.write_field_end()?;
+        }
+        if let Some(ref fld_var) = self.algorithm {
+            written += o_prot
+                .write_field_begin(&TFieldIdentifier::new("algorithm", TType::I32, 2))
+                .await?;
+            written += fld_var.write_to_out_stream_protocol(o_prot).await?;
+            written += o_prot.write_field_end()?;
+        }
+        written += o_prot.write_field_stop().await?;
+        written += o_prot.write_struct_end()?;
+        Ok(written)
+    }
+}
+
+impl ReadThrift for GeographyType {
+    fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<GeographyType> {
+        i_prot.read_struct_begin()?;
+        let mut f_1: Option<String> = None;
+        let mut f_2: Option<EdgeInterpolationAlgorithm> = None;
+        loop {
+            let field_ident = i_prot.read_field_begin()?;
+            if field_ident.field_type == TType::Stop {
+                break;
+            }
+            let field_id = field_id(&field_ident)?;
+            match field_id {
+                1 => {
+                    let val = i_prot.read_string()?;
+                    f_1 = Some(val);
+                }
+                2 => {
+                    let val = EdgeInterpolationAlgorithm::read_from_in_protocol(i_prot)?;
+                    f_2 = Some(val);
+                }
+                _ => {
+                    i_prot.skip(field_ident.field_type)?;
+                }
+            };
+            i_prot.read_field_end()?;
+        }
+        i_prot.read_struct_end()?;
+        let ret = GeographyType {
+            crs: f_1,
+            algorithm: f_2,
+        };
+        Ok(ret)
+    }
+}
+
+#[cfg(feature = "async")]
+#[async_trait]
+impl AsyncReadThrift for GeographyType {
+    async fn stream_from_in_protocol<T: TInputStreamProtocol>(
+        i_prot: &mut T,
+    ) -> thrift::Result<GeographyType> {
+        i_prot.read_struct_begin().await?;
+        let mut f_1: Option<String> = None;
+        let mut f_2: Option<EdgeInterpolationAlgorithm> = None;
+        loop {
+            let field_ident = i_prot.read_field_begin().await?;
+            if field_ident.field_type == TType::Stop {
+                break;
+            }
+            let field_id = field_id(&field_ident)?;
+            match field_id {
+                1 => {
+                    let val = i_prot.read_string().await?;
+                    f_1 = Some(val);
+                }
+                2 => {
+                    let val = EdgeInterpolationAlgorithm::stream_from_in_protocol(i_prot).await?;
+                    f_2 = Some(val);
+                }
+                _ => {
+                    i_prot.skip(field_ident.field_type).await?;
+                }
+            };
+            i_prot.read_field_end().await?;
+        }
+        i_prot.read_struct_end().await?;
+        let ret = GeographyType {
+            crs: f_1,
+            algorithm: f_2,
+        };
+        Ok(ret)
+    }
+}
+
+//
 // LogicalType
 //
 
@@ -3450,6 +3846,8 @@ pub enum LogicalType {
     BSON(BsonType),
     UUID(UUIDType),
     FLOAT16(Float16Type),
+    GEOMETRY(GeometryType),
+    GEOGRAPHY(GeographyType),
 }
 
 impl LogicalType {
@@ -3570,6 +3968,24 @@ impl LogicalType {
                 written += f.write_to_out_protocol(o_prot)?;
                 written += o_prot.write_field_end()?;
             }
+            LogicalType::GEOMETRY(ref f) => {
+                written += o_prot.write_field_begin(&TFieldIdentifier::new(
+                    "GEOMETRY",
+                    TType::Struct,
+                    17,
+                ))?;
+                written += f.write_to_out_protocol(o_prot)?;
+                written += o_prot.write_field_end()?;
+            }
+            LogicalType::GEOGRAPHY(ref f) => {
+                written += o_prot.write_field_begin(&TFieldIdentifier::new(
+                    "GEOGRAPHY",
+                    TType::Struct,
+                    18,
+                ))?;
+                written += f.write_to_out_protocol(o_prot)?;
+                written += o_prot.write_field_end()?;
+            }
         }
         written += o_prot.write_field_stop()?;
         written += o_prot.write_struct_end()?;
@@ -3677,6 +4093,20 @@ impl LogicalType {
             LogicalType::FLOAT16(ref f) => {
                 written += o_prot
                     .write_field_begin(&TFieldIdentifier::new("FLOAT16", TType::Struct, 15))
+                    .await?;
+                written += f.write_to_out_stream_protocol(o_prot).await?;
+                written += o_prot.write_field_end()?;
+            }
+            LogicalType::GEOMETRY(ref f) => {
+                written += o_prot
+                    .write_field_begin(&TFieldIdentifier::new("GEOMETRY", TType::Struct, 17))
+                    .await?;
+                written += f.write_to_out_stream_protocol(o_prot).await?;
+                written += o_prot.write_field_end()?;
+            }
+            LogicalType::GEOGRAPHY(ref f) => {
+                written += o_prot
+                    .write_field_begin(&TFieldIdentifier::new("GEOGRAPHY", TType::Struct, 18))
                     .await?;
                 written += f.write_to_out_stream_protocol(o_prot).await?;
                 written += o_prot.write_field_end()?;
@@ -3795,6 +4225,20 @@ impl ReadThrift for LogicalType {
                     let val = Float16Type::read_from_in_protocol(i_prot)?;
                     if ret.is_none() {
                         ret = Some(LogicalType::FLOAT16(val));
+                    }
+                    received_field_count += 1;
+                }
+                17 => {
+                    let val = GeometryType::read_from_in_protocol(i_prot)?;
+                    if ret.is_none() {
+                        ret = Some(LogicalType::GEOMETRY(val));
+                    }
+                    received_field_count += 1;
+                }
+                18 => {
+                    let val = GeographyType::read_from_in_protocol(i_prot)?;
+                    if ret.is_none() {
+                        ret = Some(LogicalType::GEOGRAPHY(val));
                     }
                     received_field_count += 1;
                 }
@@ -3938,6 +4382,20 @@ impl AsyncReadThrift for LogicalType {
                     let val = Float16Type::stream_from_in_protocol(i_prot).await?;
                     if ret.is_none() {
                         ret = Some(LogicalType::FLOAT16(val));
+                    }
+                    received_field_count += 1;
+                }
+                17 => {
+                    let val = GeometryType::stream_from_in_protocol(i_prot).await?;
+                    if ret.is_none() {
+                        ret = Some(LogicalType::GEOMETRY(val));
+                    }
+                    received_field_count += 1;
+                }
+                18 => {
+                    let val = GeographyType::stream_from_in_protocol(i_prot).await?;
+                    if ret.is_none() {
+                        ret = Some(LogicalType::GEOGRAPHY(val));
                     }
                     received_field_count += 1;
                 }
