@@ -11,6 +11,7 @@ pub mod thrift;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::thrift::protocol::TSerializable;
 
     fn meta() -> FileMetaData {
         FileMetaData {
