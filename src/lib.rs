@@ -104,26 +104,6 @@ mod tests {
         assert_eq!(result, metadata)
     }
 
-    #[cfg(feature = "async")]
-    #[tokio::test]
-    #[allow(clippy::needless_return)]
-    async fn async_() {
-        let mut writer = vec![];
-        let mut protocol = thrift::protocol::TCompactOutputStreamProtocol::new(&mut writer);
-        let metadata = meta();
-        metadata
-            .write_to_out_stream_protocol(&mut protocol)
-            .await
-            .unwrap();
-
-        let mut prot =
-            thrift::protocol::TCompactInputStreamProtocol::new(writer.as_slice(), usize::MAX);
-        let result = FileMetaData::stream_from_in_protocol(&mut prot)
-            .await
-            .unwrap();
-        assert_eq!(result, metadata);
-    }
-
     fn page() -> PageHeader {
         PageHeader {
             type_: PageType::DATA_PAGE,
@@ -183,26 +163,6 @@ mod tests {
 
         let mut prot = thrift::protocol::TCompactInputProtocol::new(writer.as_slice(), usize::MAX);
         let result = PageHeader::read_from_in_protocol(&mut prot).unwrap();
-        assert_eq!(result, metadata);
-    }
-
-    #[cfg(feature = "async")]
-    #[tokio::test]
-    #[allow(clippy::needless_return)]
-    async fn async_page() {
-        let mut writer = vec![];
-        let mut protocol = thrift::protocol::TCompactOutputStreamProtocol::new(&mut writer);
-        let metadata = page();
-        metadata
-            .write_to_out_stream_protocol(&mut protocol)
-            .await
-            .unwrap();
-
-        let mut prot =
-            thrift::protocol::TCompactInputStreamProtocol::new(writer.as_slice(), usize::MAX);
-        let result = PageHeader::stream_from_in_protocol(&mut prot)
-            .await
-            .unwrap();
         assert_eq!(result, metadata);
     }
 }
