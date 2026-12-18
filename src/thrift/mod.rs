@@ -9,3 +9,5 @@ pub use errors::*;
 /// As is convention this is a typedef of `std::result::Result`
 /// with `E` defined as the `thrift::Error` type.
 pub type Result<T> = std::result::Result<T, self::Error>;
+
+pub use ordered_float::OrderedFloat;

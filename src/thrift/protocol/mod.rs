@@ -61,6 +61,7 @@ macro_rules! impl_base_tserializable {
 impl_base_tserializable! {
     String, read_string, write_string();
     bool, read_bool, write_bool(*);
+    i32, read_i32, write_i32(*);
     i64, read_i64, write_i64(*);
     Vec<u8>, read_bytes, write_bytes();
 }

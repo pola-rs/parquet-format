@@ -14,3 +14,6 @@ license = "MIT AND Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/pola-rs/parquet-format"
 description = "Safe Parquet and Thrift reader and writer"
+
+[dependencies]
+ordered-float = "5"
