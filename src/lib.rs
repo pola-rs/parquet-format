@@ -57,6 +57,7 @@ mod tests {
                             min_value: Some(vec![]),
                             is_max_value_exact: None,
                             is_min_value_exact: None,
+                            nan_count: None,
                         }),
                         encoding_stats: Some(vec![PageEncodingStats {
                             page_type: PageType::DATA_PAGE,
@@ -66,6 +67,7 @@ mod tests {
                         bloom_filter_offset: None,
                         bloom_filter_length: None,
                         size_statistics: None,
+                        geospatial_statistics: None,
                     }),
                     offset_index_offset: None,
                     offset_index_length: None,
@@ -125,6 +127,7 @@ mod tests {
                     min_value: Some(vec![]),
                     is_max_value_exact: None,
                     is_min_value_exact: None,
+                    nan_count: None,
                 }),
             }),
             index_page_header: Some(IndexPageHeader {}),
@@ -150,6 +153,7 @@ mod tests {
                     min_value: Some(vec![]),
                     is_max_value_exact: None,
                     is_min_value_exact: None,
+                    nan_count: None,
                 }),
             }),
         }

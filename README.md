@@ -13,9 +13,9 @@ associated to Parquet's thrift definition.
 ## Regenerating `src/parquet_format.rs`
 
 The code is generated from `parquet.thrift`
-([apache/parquet-format](https://github.com/apache/parquet-format) at rev `4f208158dba80ff4bff4afaa4441d7270103dff6`)
+([apache/parquet-format](https://github.com/apache/parquet-format) at tag `apache-parquet-format-2.14.0`, rev `04d56f291ff963e98bc37ab8100e2fc133ff583c`)
 by Apache Thrift's compiler with the `rs:vendored` option, which targets the runtime in `src/thrift`.
-That option lives on the `tpf` branch of <https://github.com/Aidavdw/thrift>, at commit `0515112249b3f884c98d21dfa2b20ffec4e4b8f8`.
+That option lives on the `tpf` branch of <https://github.com/Aidavdw/thrift>, at commit `06b833c2ee90751fed7a321cc39606a4f5fca8d8`.
 
 Build the compiler (needs CMake, a C++ compiler, bison and flex):
 

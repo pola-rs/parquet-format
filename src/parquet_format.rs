@@ -17,6 +17,7 @@ use std::fmt::{Display, Formatter};
 use std::rc::Rc;
 
 use crate::thrift;
+use thrift::OrderedFloat;
 use thrift::{ApplicationError, ApplicationErrorKind, ProtocolError, ProtocolErrorKind};
 use thrift::protocol::{TFieldIdentifier, TListIdentifier, TMapIdentifier, TMessageIdentifier, TMessageType, TInputProtocol, TOutputProtocol, TSerializable, TSetIdentifier, TStructIdentifier, TType};
 use thrift::protocol::field_id;
@@ -95,7 +96,7 @@ impl From<&Type> for i32 {
   }
 }
 
-/// DEPRECATED: Common types used by frameworks(e.g. hive, pig) using parquet.
+/// DEPRECATED: Common types used by frameworks (e.g. Hive, Pig) using parquet.
 /// ConvertedType is superseded by LogicalType.  This enum should not be extended.
 /// 
 /// See LogicalTypes.md for conversion between ConvertedType and LogicalType.
@@ -336,6 +337,67 @@ impl From<&FieldRepetitionType> for i32 {
   }
 }
 
+/// Edge interpolation algorithm for Geography logical type
+#[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct EdgeInterpolationAlgorithm(pub i32);
+
+impl EdgeInterpolationAlgorithm {
+  pub const SPHERICAL: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(0);
+  pub const VINCENTY: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(1);
+  pub const THOMAS: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(2);
+  pub const ANDOYER: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(3);
+  pub const KARNEY: EdgeInterpolationAlgorithm = EdgeInterpolationAlgorithm(4);
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::SPHERICAL,
+    Self::VINCENTY,
+    Self::THOMAS,
+    Self::ANDOYER,
+    Self::KARNEY,
+  ];
+}
+
+impl TSerializable for EdgeInterpolationAlgorithm {
+  #[allow(clippy::trivially_copy_pass_by_ref)]
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    o_prot.write_i32(self.0)
+  }
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<EdgeInterpolationAlgorithm> {
+    let enum_value = i_prot.read_i32()?;
+    Ok(EdgeInterpolationAlgorithm::from(enum_value))
+  }
+}
+
+impl From<i32> for EdgeInterpolationAlgorithm {
+  fn from(i: i32) -> Self {
+    match i {
+      0 => EdgeInterpolationAlgorithm::SPHERICAL,
+      1 => EdgeInterpolationAlgorithm::VINCENTY,
+      2 => EdgeInterpolationAlgorithm::THOMAS,
+      3 => EdgeInterpolationAlgorithm::ANDOYER,
+      4 => EdgeInterpolationAlgorithm::KARNEY,
+      _ => EdgeInterpolationAlgorithm(i)
+    }
+  }
+}
+
+impl From<&i32> for EdgeInterpolationAlgorithm {
+  fn from(i: &i32) -> Self {
+    EdgeInterpolationAlgorithm::from(*i)
+  }
+}
+
+impl From<EdgeInterpolationAlgorithm> for i32 {
+  fn from(e: EdgeInterpolationAlgorithm) -> i32 {
+    e.0
+  }
+}
+
+impl From<&EdgeInterpolationAlgorithm> for i32 {
+  fn from(e: &EdgeInterpolationAlgorithm) -> i32 {
+    e.0
+  }
+}
+
 /// Encodings supported by Parquet.  Not all encodings are valid for all types.  These
 /// enums are also used to specify the encoding of definition and repetition levels.
 /// See the accompanying doc for the details of the more complicated encodings.
@@ -352,16 +414,17 @@ impl Encoding {
   /// BYTE_ARRAY - 4 byte length stored as little endian, followed by bytes.
   /// FIXED_LEN_BYTE_ARRAY - Just the bytes.
   pub const PLAIN: Encoding = Encoding(0);
-  /// Deprecated: Dictionary encoding. The values in the dictionary are encoded in the
+  /// DEPRECATED: Dictionary encoding. The values in the dictionary are encoded in the
   /// plain type.
-  /// in a data page use RLE_DICTIONARY instead.
-  /// in a Dictionary page use PLAIN instead
+  /// For a data page use RLE_DICTIONARY instead.
+  /// For a Dictionary page use PLAIN instead.
   pub const PLAIN_DICTIONARY: Encoding = Encoding(2);
   /// Group packed run length encoding. Usable for definition/repetition levels
   /// encoding and Booleans (on one bit: 0 is false; 1 is true.)
   pub const RLE: Encoding = Encoding(3);
-  /// Bit packed encoding.  This can only be used if the data has a known max
+  /// DEPRECATED: Bit packed encoding.  This can only be used if the data has a known max
   /// width.  Usable for definition/repetition levels encoding.
+  /// Superseded by RLE (which is a hybrid of RLE and bit packing); see Encodings.md.
   pub const BIT_PACKED: Encoding = Encoding(4);
   /// Delta encoding for integers. This can be used for int columns and works best
   /// on sorted data
@@ -384,6 +447,12 @@ impl Encoding {
   /// Added in 2.8 for FLOAT and DOUBLE.
   /// Support for INT32, INT64 and FIXED_LEN_BYTE_ARRAY added in 2.11.
   pub const BYTE_STREAM_SPLIT: Encoding = Encoding(9);
+  /// Adaptive Lossless floating-Point (ALP) encoding for FLOAT and DOUBLE.
+  /// Losslessly converts decimal-like floating-point values to integers via
+  /// decimal scaling, then applies Frame of Reference (FOR) encoding and
+  /// bit-packing; values that cannot be converted losslessly are stored as
+  /// exceptions. See Encodings.md for the detailed specification.
+  pub const ALP: Encoding = Encoding(10);
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::PLAIN,
     Self::PLAIN_DICTIONARY,
@@ -394,6 +463,7 @@ impl Encoding {
     Self::DELTA_BYTE_ARRAY,
     Self::RLE_DICTIONARY,
     Self::BYTE_STREAM_SPLIT,
+    Self::ALP,
   ];
 }
 
@@ -420,6 +490,7 @@ impl From<i32> for Encoding {
       7 => Encoding::DELTA_BYTE_ARRAY,
       8 => Encoding::RLE_DICTIONARY,
       9 => Encoding::BYTE_STREAM_SPLIT,
+      10 => Encoding::ALP,
       _ => Encoding(i)
     }
   }
@@ -758,6 +829,229 @@ impl TSerializable for SizeStatistics {
 }
 
 //
+// BoundingBox
+//
+
+/// Bounding box for GEOMETRY or GEOGRAPHY type in the representation of min/max
+/// value pair of coordinates from each axis.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct BoundingBox {
+  pub xmin: OrderedFloat<f64>,
+  pub xmax: OrderedFloat<f64>,
+  pub ymin: OrderedFloat<f64>,
+  pub ymax: OrderedFloat<f64>,
+  pub zmin: Option<OrderedFloat<f64>>,
+  pub zmax: Option<OrderedFloat<f64>>,
+  pub mmin: Option<OrderedFloat<f64>>,
+  pub mmax: Option<OrderedFloat<f64>>,
+}
+
+impl BoundingBox {
+  pub fn new<F5, F6, F7, F8>(xmin: OrderedFloat<f64>, xmax: OrderedFloat<f64>, ymin: OrderedFloat<f64>, ymax: OrderedFloat<f64>, zmin: F5, zmax: F6, mmin: F7, mmax: F8) -> BoundingBox where F5: Into<Option<OrderedFloat<f64>>>, F6: Into<Option<OrderedFloat<f64>>>, F7: Into<Option<OrderedFloat<f64>>>, F8: Into<Option<OrderedFloat<f64>>> {
+    BoundingBox {
+      xmin,
+      xmax,
+      ymin,
+      ymax,
+      zmin: zmin.into(),
+      zmax: zmax.into(),
+      mmin: mmin.into(),
+      mmax: mmax.into(),
+    }
+  }
+}
+
+impl TSerializable for BoundingBox {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<BoundingBox> {
+    i_prot.read_struct_begin()?;
+    let mut f_1: Option<OrderedFloat<f64>> = None;
+    let mut f_2: Option<OrderedFloat<f64>> = None;
+    let mut f_3: Option<OrderedFloat<f64>> = None;
+    let mut f_4: Option<OrderedFloat<f64>> = None;
+    let mut f_5: Option<OrderedFloat<f64>> = None;
+    let mut f_6: Option<OrderedFloat<f64>> = None;
+    let mut f_7: Option<OrderedFloat<f64>> = None;
+    let mut f_8: Option<OrderedFloat<f64>> = None;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      let field_id = field_id(&field_ident)?;
+      match field_id {
+        1 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_1 = Some(val);
+        },
+        2 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_2 = Some(val);
+        },
+        3 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_3 = Some(val);
+        },
+        4 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_4 = Some(val);
+        },
+        5 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_5 = Some(val);
+        },
+        6 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_6 = Some(val);
+        },
+        7 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_7 = Some(val);
+        },
+        8 => {
+          let val = OrderedFloat::from(i_prot.read_double()?);
+          f_8 = Some(val);
+        },
+        _ => {
+          i_prot.skip(field_ident.field_type)?;
+        },
+      };
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    verify_required_field_exists("BoundingBox.xmin", &f_1)?;
+    verify_required_field_exists("BoundingBox.xmax", &f_2)?;
+    verify_required_field_exists("BoundingBox.ymin", &f_3)?;
+    verify_required_field_exists("BoundingBox.ymax", &f_4)?;
+    let ret = BoundingBox {
+      xmin: f_1.expect("auto-generated code should have checked for presence of required fields"),
+      xmax: f_2.expect("auto-generated code should have checked for presence of required fields"),
+      ymin: f_3.expect("auto-generated code should have checked for presence of required fields"),
+      ymax: f_4.expect("auto-generated code should have checked for presence of required fields"),
+      zmin: f_5,
+      zmax: f_6,
+      mmin: f_7,
+      mmax: f_8,
+    };
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("BoundingBox");
+    o_prot.write_struct_begin(&struct_ident)?;
+    o_prot.write_field_begin(&TFieldIdentifier::new("xmin", TType::Double, 1))?;
+    o_prot.write_double(self.xmin.into())?;
+    o_prot.write_field_end()?;
+    o_prot.write_field_begin(&TFieldIdentifier::new("xmax", TType::Double, 2))?;
+    o_prot.write_double(self.xmax.into())?;
+    o_prot.write_field_end()?;
+    o_prot.write_field_begin(&TFieldIdentifier::new("ymin", TType::Double, 3))?;
+    o_prot.write_double(self.ymin.into())?;
+    o_prot.write_field_end()?;
+    o_prot.write_field_begin(&TFieldIdentifier::new("ymax", TType::Double, 4))?;
+    o_prot.write_double(self.ymax.into())?;
+    o_prot.write_field_end()?;
+    if let Some(fld_var) = self.zmin {
+      o_prot.write_field_begin(&TFieldIdentifier::new("zmin", TType::Double, 5))?;
+      o_prot.write_double(fld_var.into())?;
+      o_prot.write_field_end()?
+    }
+    if let Some(fld_var) = self.zmax {
+      o_prot.write_field_begin(&TFieldIdentifier::new("zmax", TType::Double, 6))?;
+      o_prot.write_double(fld_var.into())?;
+      o_prot.write_field_end()?
+    }
+    if let Some(fld_var) = self.mmin {
+      o_prot.write_field_begin(&TFieldIdentifier::new("mmin", TType::Double, 7))?;
+      o_prot.write_double(fld_var.into())?;
+      o_prot.write_field_end()?
+    }
+    if let Some(fld_var) = self.mmax {
+      o_prot.write_field_begin(&TFieldIdentifier::new("mmax", TType::Double, 8))?;
+      o_prot.write_double(fld_var.into())?;
+      o_prot.write_field_end()?
+    }
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
+// GeospatialStatistics
+//
+
+/// Statistics specific to Geometry and Geography logical types
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct GeospatialStatistics {
+  /// A bounding box of geospatial instances
+  pub bbox: Option<BoundingBox>,
+  /// Geospatial type codes of all instances, or an empty list if not known
+  pub geospatial_types: Option<Vec<i32>>,
+}
+
+impl GeospatialStatistics {
+  pub fn new<F1, F2>(bbox: F1, geospatial_types: F2) -> GeospatialStatistics where F1: Into<Option<BoundingBox>>, F2: Into<Option<Vec<i32>>> {
+    GeospatialStatistics {
+      bbox: bbox.into(),
+      geospatial_types: geospatial_types.into(),
+    }
+  }
+}
+
+impl TSerializable for GeospatialStatistics {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<GeospatialStatistics> {
+    i_prot.read_struct_begin()?;
+    let mut f_1: Option<BoundingBox> = None;
+    let mut f_2: Option<Vec<i32>> = None;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      let field_id = field_id(&field_ident)?;
+      match field_id {
+        1 => {
+          let val = BoundingBox::read_from_in_protocol(i_prot)?;
+          f_1 = Some(val);
+        },
+        2 => {
+          let val: Vec<i32> = i_prot.read_list()?;
+          f_2 = Some(val);
+        },
+        _ => {
+          i_prot.skip(field_ident.field_type)?;
+        },
+      };
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    let ret = GeospatialStatistics {
+      bbox: f_1,
+      geospatial_types: f_2,
+    };
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("GeospatialStatistics");
+    o_prot.write_struct_begin(&struct_ident)?;
+    if let Some(ref fld_var) = self.bbox {
+      o_prot.write_field_begin(&TFieldIdentifier::new("bbox", TType::Struct, 1))?;
+      fld_var.write_to_out_protocol(o_prot)?;
+      o_prot.write_field_end()?
+    }
+    if let Some(ref fld_var) = self.geospatial_types {
+      o_prot.write_field_begin(&TFieldIdentifier::new("geospatial_types", TType::List, 2))?;
+      o_prot.write_list_begin(&TListIdentifier::new(TType::I32, fld_var.len().try_into()?))?;
+      for e in fld_var {
+        o_prot.write_i32(*e)?;
+      }
+      o_prot.write_list_end()?;
+      o_prot.write_field_end()?
+    }
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
 // Statistics
 //
 
@@ -803,10 +1097,15 @@ pub struct Statistics {
   pub is_max_value_exact: Option<bool>,
   /// If true, min_value is the actual minimum value for a column
   pub is_min_value_exact: Option<bool>,
+  /// Count of NaN values in the column; only present if physical type is FLOAT
+  /// or DOUBLE, or logical type is FLOAT16.
+  /// If this field is not present, readers MUST assume NaNs may be present
+  /// (i.e. MUST assume nan_count > 0 and MAY NOT assume nan_count == 0).
+  pub nan_count: Option<i64>,
 }
 
 impl Statistics {
-  pub fn new<F1, F2, F3, F4, F5, F6, F7, F8>(max: F1, min: F2, null_count: F3, distinct_count: F4, max_value: F5, min_value: F6, is_max_value_exact: F7, is_min_value_exact: F8) -> Statistics where F1: Into<Option<Vec<u8>>>, F2: Into<Option<Vec<u8>>>, F3: Into<Option<i64>>, F4: Into<Option<i64>>, F5: Into<Option<Vec<u8>>>, F6: Into<Option<Vec<u8>>>, F7: Into<Option<bool>>, F8: Into<Option<bool>> {
+  pub fn new<F1, F2, F3, F4, F5, F6, F7, F8, F9>(max: F1, min: F2, null_count: F3, distinct_count: F4, max_value: F5, min_value: F6, is_max_value_exact: F7, is_min_value_exact: F8, nan_count: F9) -> Statistics where F1: Into<Option<Vec<u8>>>, F2: Into<Option<Vec<u8>>>, F3: Into<Option<i64>>, F4: Into<Option<i64>>, F5: Into<Option<Vec<u8>>>, F6: Into<Option<Vec<u8>>>, F7: Into<Option<bool>>, F8: Into<Option<bool>>, F9: Into<Option<i64>> {
     Statistics {
       max: max.into(),
       min: min.into(),
@@ -816,6 +1115,7 @@ impl Statistics {
       min_value: min_value.into(),
       is_max_value_exact: is_max_value_exact.into(),
       is_min_value_exact: is_min_value_exact.into(),
+      nan_count: nan_count.into(),
     }
   }
 }
@@ -831,6 +1131,7 @@ impl TSerializable for Statistics {
     let mut f_6: Option<Vec<u8>> = None;
     let mut f_7: Option<bool> = None;
     let mut f_8: Option<bool> = None;
+    let mut f_9: Option<i64> = None;
     loop {
       let field_ident = i_prot.read_field_begin()?;
       if field_ident.field_type == TType::Stop {
@@ -870,6 +1171,10 @@ impl TSerializable for Statistics {
           let val = i_prot.read_bool()?;
           f_8 = Some(val);
         },
+        9 => {
+          let val = i_prot.read_i64()?;
+          f_9 = Some(val);
+        },
         _ => {
           i_prot.skip(field_ident.field_type)?;
         },
@@ -886,6 +1191,7 @@ impl TSerializable for Statistics {
       min_value: f_6,
       is_max_value_exact: f_7,
       is_min_value_exact: f_8,
+      nan_count: f_9,
     };
     Ok(ret)
   }
@@ -930,6 +1236,11 @@ impl TSerializable for Statistics {
     if let Some(fld_var) = self.is_min_value_exact {
       o_prot.write_field_begin(&TFieldIdentifier::new("is_min_value_exact", TType::Bool, 8))?;
       o_prot.write_bool(fld_var)?;
+      o_prot.write_field_end()?
+    }
+    if let Some(fld_var) = self.nan_count {
+      o_prot.write_field_begin(&TFieldIdentifier::new("nan_count", TType::I64, 9))?;
+      o_prot.write_i64(fld_var)?;
       o_prot.write_field_end()?
     }
     o_prot.write_field_stop()?;
@@ -1839,6 +2150,261 @@ impl TSerializable for BsonType {
 }
 
 //
+// VariantType
+//
+
+/// Embedded Variant logical type annotation
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct VariantType {
+  pub specification_version: Option<i8>,
+}
+
+impl VariantType {
+  pub fn new<F1>(specification_version: F1) -> VariantType where F1: Into<Option<i8>> {
+    VariantType {
+      specification_version: specification_version.into(),
+    }
+  }
+}
+
+impl TSerializable for VariantType {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<VariantType> {
+    i_prot.read_struct_begin()?;
+    let mut f_1: Option<i8> = None;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      let field_id = field_id(&field_ident)?;
+      match field_id {
+        1 => {
+          let val = i_prot.read_i8()?;
+          f_1 = Some(val);
+        },
+        _ => {
+          i_prot.skip(field_ident.field_type)?;
+        },
+      };
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    let ret = VariantType {
+      specification_version: f_1,
+    };
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("VariantType");
+    o_prot.write_struct_begin(&struct_ident)?;
+    if let Some(fld_var) = self.specification_version {
+      o_prot.write_field_begin(&TFieldIdentifier::new("specification_version", TType::I08, 1))?;
+      o_prot.write_i8(fld_var)?;
+      o_prot.write_field_end()?
+    }
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
+// GeometryType
+//
+
+/// Embedded Geometry logical type annotation
+/// 
+/// Geospatial features in the Well-Known Binary (WKB) format and `edges` interpolation
+/// is always linear/planar.
+/// 
+/// A custom CRS can be set by the crs field. If unset, it defaults to "OGC:CRS84",
+/// which means that the geometries must be stored in longitude, latitude based on
+/// the WGS84 datum.
+/// 
+/// Allowed for physical type: BYTE_ARRAY.
+/// 
+/// See Geospatial.md for details.
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct GeometryType {
+  pub crs: Option<String>,
+}
+
+impl GeometryType {
+  pub fn new<F1>(crs: F1) -> GeometryType where F1: Into<Option<String>> {
+    GeometryType {
+      crs: crs.into(),
+    }
+  }
+}
+
+impl TSerializable for GeometryType {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<GeometryType> {
+    i_prot.read_struct_begin()?;
+    let mut f_1: Option<String> = None;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      let field_id = field_id(&field_ident)?;
+      match field_id {
+        1 => {
+          let val = i_prot.read_string()?;
+          f_1 = Some(val);
+        },
+        _ => {
+          i_prot.skip(field_ident.field_type)?;
+        },
+      };
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    let ret = GeometryType {
+      crs: f_1,
+    };
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("GeometryType");
+    o_prot.write_struct_begin(&struct_ident)?;
+    if let Some(ref fld_var) = self.crs {
+      o_prot.write_field_begin(&TFieldIdentifier::new("crs", TType::String, 1))?;
+      o_prot.write_string(fld_var)?;
+      o_prot.write_field_end()?
+    }
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
+// GeographyType
+//
+
+/// Embedded Geography logical type annotation
+/// 
+/// Geospatial features in the WKB format with an explicit (non-linear/non-planar)
+/// `edges` interpolation algorithm.
+/// 
+/// A custom geographic CRS can be set by the crs field, where longitudes are
+/// bound by [-180, 180] and latitudes are bound by [-90, 90]. If unset, the CRS
+/// defaults to "OGC:CRS84".
+/// 
+/// An optional algorithm can be set to correctly interpret `edges` interpolation
+/// of the geometries. If unset, the algorithm defaults to SPHERICAL.
+/// 
+/// Allowed for physical type: BYTE_ARRAY.
+/// 
+/// See Geospatial.md for details.
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct GeographyType {
+  pub crs: Option<String>,
+  pub algorithm: Option<EdgeInterpolationAlgorithm>,
+}
+
+impl GeographyType {
+  pub fn new<F1, F2>(crs: F1, algorithm: F2) -> GeographyType where F1: Into<Option<String>>, F2: Into<Option<EdgeInterpolationAlgorithm>> {
+    GeographyType {
+      crs: crs.into(),
+      algorithm: algorithm.into(),
+    }
+  }
+}
+
+impl TSerializable for GeographyType {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<GeographyType> {
+    i_prot.read_struct_begin()?;
+    let mut f_1: Option<String> = None;
+    let mut f_2: Option<EdgeInterpolationAlgorithm> = None;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      let field_id = field_id(&field_ident)?;
+      match field_id {
+        1 => {
+          let val = i_prot.read_string()?;
+          f_1 = Some(val);
+        },
+        2 => {
+          let val = EdgeInterpolationAlgorithm::read_from_in_protocol(i_prot)?;
+          f_2 = Some(val);
+        },
+        _ => {
+          i_prot.skip(field_ident.field_type)?;
+        },
+      };
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    let ret = GeographyType {
+      crs: f_1,
+      algorithm: f_2,
+    };
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("GeographyType");
+    o_prot.write_struct_begin(&struct_ident)?;
+    if let Some(ref fld_var) = self.crs {
+      o_prot.write_field_begin(&TFieldIdentifier::new("crs", TType::String, 1))?;
+      o_prot.write_string(fld_var)?;
+      o_prot.write_field_end()?
+    }
+    if let Some(ref fld_var) = self.algorithm {
+      o_prot.write_field_begin(&TFieldIdentifier::new("algorithm", TType::I32, 2))?;
+      fld_var.write_to_out_protocol(o_prot)?;
+      o_prot.write_field_end()?
+    }
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
+// FileType
+//
+
+/// File logical type annotation
+/// 
+/// Annotates a group that represents a reference to a file, or to a range of
+/// bytes that may be stored inline or in an external file.
+/// 
+/// See LogicalTypes.md for details.
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FileType {
+}
+
+impl FileType {
+  pub fn new() -> FileType {
+    FileType {}
+  }
+}
+
+impl TSerializable for FileType {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<FileType> {
+    i_prot.read_struct_begin()?;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      i_prot.skip(field_ident.field_type)?;
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    let ret = FileType {};
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("FileType");
+    o_prot.write_struct_begin(&struct_ident)?;
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
 // LogicalType
 //
 
@@ -1858,6 +2424,10 @@ pub enum LogicalType {
   BSON(BsonType),
   UUID(UUIDType),
   FLOAT16(Float16Type),
+  VARIANT(VariantType),
+  GEOMETRY(GeometryType),
+  GEOGRAPHY(GeographyType),
+  FILE(FileType),
 }
 
 impl TSerializable for LogicalType {
@@ -1968,6 +2538,34 @@ impl TSerializable for LogicalType {
           let val = Float16Type::read_from_in_protocol(i_prot)?;
           if ret.is_none() {
             ret = Some(LogicalType::FLOAT16(val));
+          }
+          received_field_count += 1;
+        },
+        16 => {
+          let val = VariantType::read_from_in_protocol(i_prot)?;
+          if ret.is_none() {
+            ret = Some(LogicalType::VARIANT(val));
+          }
+          received_field_count += 1;
+        },
+        17 => {
+          let val = GeometryType::read_from_in_protocol(i_prot)?;
+          if ret.is_none() {
+            ret = Some(LogicalType::GEOMETRY(val));
+          }
+          received_field_count += 1;
+        },
+        18 => {
+          let val = GeographyType::read_from_in_protocol(i_prot)?;
+          if ret.is_none() {
+            ret = Some(LogicalType::GEOGRAPHY(val));
+          }
+          received_field_count += 1;
+        },
+        19 => {
+          let val = FileType::read_from_in_protocol(i_prot)?;
+          if ret.is_none() {
+            ret = Some(LogicalType::FILE(val));
           }
           received_field_count += 1;
         },
@@ -2090,6 +2688,26 @@ impl TSerializable for LogicalType {
         f.write_to_out_protocol(o_prot)?;
         o_prot.write_field_end()?;
       },
+      LogicalType::VARIANT(ref f) => {
+        o_prot.write_field_begin(&TFieldIdentifier::new("VARIANT", TType::Struct, 16))?;
+        f.write_to_out_protocol(o_prot)?;
+        o_prot.write_field_end()?;
+      },
+      LogicalType::GEOMETRY(ref f) => {
+        o_prot.write_field_begin(&TFieldIdentifier::new("GEOMETRY", TType::Struct, 17))?;
+        f.write_to_out_protocol(o_prot)?;
+        o_prot.write_field_end()?;
+      },
+      LogicalType::GEOGRAPHY(ref f) => {
+        o_prot.write_field_begin(&TFieldIdentifier::new("GEOGRAPHY", TType::Struct, 18))?;
+        f.write_to_out_protocol(o_prot)?;
+        o_prot.write_field_end()?;
+      },
+      LogicalType::FILE(ref f) => {
+        o_prot.write_field_begin(&TFieldIdentifier::new("FILE", TType::Struct, 19))?;
+        f.write_to_out_protocol(o_prot)?;
+        o_prot.write_field_end()?;
+      },
     }
     o_prot.write_field_stop()?;
     o_prot.write_struct_end()
@@ -2100,7 +2718,7 @@ impl TSerializable for LogicalType {
 // SchemaElement
 //
 
-/// Represents a element inside a schema definition.
+/// Represents an element inside a schema definition.
 ///  - if it is a group (inner node) then type is undefined and num_children is defined
 ///  - if it is a primitive type (leaf) then type is defined and num_children is undefined
 /// the nodes are listed in depth first traversal order.
@@ -2312,7 +2930,7 @@ impl TSerializable for SchemaElement {
 pub struct DataPageHeader {
   /// Number of values, including NULLs, in this data page.
   /// 
-  /// If a OffsetIndex is present, a page must begin at a row
+  /// If an OffsetIndex is present, a page must begin at a row
   /// boundary (repetition_level = 0). Otherwise, pages may begin
   /// within a row (repetition_level > 0).
   /// 
@@ -2548,9 +3166,14 @@ impl TSerializable for DictionaryPageHeader {
 // DataPageHeaderV2
 //
 
-/// New page format allowing reading levels without decompressing the data
+/// Alternate page format allowing reading levels without decompressing the data
 /// Repetition and definition levels are uncompressed
 /// The remaining section containing the data is compressed if is_compressed is true
+/// 
+/// Implementation note - this header is not necessarily a strict improvement over
+/// `DataPageHeader` (in particular the original header might provide better compression
+/// in some scenarios). Page indexes require pages to start and end at row boundaries,
+/// regardless of which page header is used.
 /// 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct DataPageHeaderV2 {
@@ -2572,7 +3195,7 @@ pub struct DataPageHeaderV2 {
   pub repetition_levels_byte_length: i32,
   /// Whether the values are compressed.
   /// Which means the section of the page between
-  /// definition_levels_byte_length + repetition_levels_byte_length + 1 and compressed_page_size (included)
+  /// definition_levels_byte_length + repetition_levels_byte_length and compressed_page_size (included)
   /// is compressed with the compression_codec.
   /// If missing it is considered compressed
   pub is_compressed: Option<bool>,
@@ -3201,10 +3824,10 @@ pub struct PageHeader {
   pub uncompressed_page_size: i32,
   /// Compressed (and potentially encrypted) page size in bytes, not including this header *
   pub compressed_page_size: i32,
-  /// The 32-bit CRC checksum for the page, to be be calculated as follows:
+  /// The 32-bit CRC checksum for the page, to be calculated as follows:
   /// 
   /// - The standard CRC32 algorithm is used (with polynomial 0x04C11DB7,
-  ///   the same as in e.g. GZip).
+  ///   the same as in e.g. GZIP).
   /// - All page types can have a CRC (v1 and v2 data pages, dictionary pages,
   ///   etc.).
   /// - The CRC is computed on the serialization binary representation of the page
@@ -3642,10 +4265,12 @@ pub struct ColumnMetaData {
   /// also be useful in some cases for more fine-grained nullability/list length
   /// filter pushdown.
   pub size_statistics: Option<SizeStatistics>,
+  /// Optional statistics specific for Geometry and Geography logical types
+  pub geospatial_statistics: Option<GeospatialStatistics>,
 }
 
 impl ColumnMetaData {
-  pub fn new<F8, F10, F11, F12, F13, F14, F15, F16>(type_: Type, encodings: Vec<Encoding>, path_in_schema: Vec<String>, codec: CompressionCodec, num_values: i64, total_uncompressed_size: i64, total_compressed_size: i64, key_value_metadata: F8, data_page_offset: i64, index_page_offset: F10, dictionary_page_offset: F11, statistics: F12, encoding_stats: F13, bloom_filter_offset: F14, bloom_filter_length: F15, size_statistics: F16) -> ColumnMetaData where F8: Into<Option<Vec<KeyValue>>>, F10: Into<Option<i64>>, F11: Into<Option<i64>>, F12: Into<Option<Statistics>>, F13: Into<Option<Vec<PageEncodingStats>>>, F14: Into<Option<i64>>, F15: Into<Option<i32>>, F16: Into<Option<SizeStatistics>> {
+  pub fn new<F8, F10, F11, F12, F13, F14, F15, F16, F17>(type_: Type, encodings: Vec<Encoding>, path_in_schema: Vec<String>, codec: CompressionCodec, num_values: i64, total_uncompressed_size: i64, total_compressed_size: i64, key_value_metadata: F8, data_page_offset: i64, index_page_offset: F10, dictionary_page_offset: F11, statistics: F12, encoding_stats: F13, bloom_filter_offset: F14, bloom_filter_length: F15, size_statistics: F16, geospatial_statistics: F17) -> ColumnMetaData where F8: Into<Option<Vec<KeyValue>>>, F10: Into<Option<i64>>, F11: Into<Option<i64>>, F12: Into<Option<Statistics>>, F13: Into<Option<Vec<PageEncodingStats>>>, F14: Into<Option<i64>>, F15: Into<Option<i32>>, F16: Into<Option<SizeStatistics>>, F17: Into<Option<GeospatialStatistics>> {
     ColumnMetaData {
       type_,
       encodings,
@@ -3663,6 +4288,7 @@ impl ColumnMetaData {
       bloom_filter_offset: bloom_filter_offset.into(),
       bloom_filter_length: bloom_filter_length.into(),
       size_statistics: size_statistics.into(),
+      geospatial_statistics: geospatial_statistics.into(),
     }
   }
 }
@@ -3686,6 +4312,7 @@ impl TSerializable for ColumnMetaData {
     let mut f_14: Option<i64> = None;
     let mut f_15: Option<i32> = None;
     let mut f_16: Option<SizeStatistics> = None;
+    let mut f_17: Option<GeospatialStatistics> = None;
     loop {
       let field_ident = i_prot.read_field_begin()?;
       if field_ident.field_type == TType::Stop {
@@ -3757,6 +4384,10 @@ impl TSerializable for ColumnMetaData {
           let val = SizeStatistics::read_from_in_protocol(i_prot)?;
           f_16 = Some(val);
         },
+        17 => {
+          let val = GeospatialStatistics::read_from_in_protocol(i_prot)?;
+          f_17 = Some(val);
+        },
         _ => {
           i_prot.skip(field_ident.field_type)?;
         },
@@ -3789,6 +4420,7 @@ impl TSerializable for ColumnMetaData {
       bloom_filter_offset: f_14,
       bloom_filter_length: f_15,
       size_statistics: f_16,
+      geospatial_statistics: f_17,
     };
     Ok(ret)
   }
@@ -3872,6 +4504,11 @@ impl TSerializable for ColumnMetaData {
     }
     if let Some(ref fld_var) = self.size_statistics {
       o_prot.write_field_begin(&TFieldIdentifier::new("size_statistics", TType::Struct, 16))?;
+      fld_var.write_to_out_protocol(o_prot)?;
+      o_prot.write_field_end()?
+    }
+    if let Some(ref fld_var) = self.geospatial_statistics {
+      o_prot.write_field_begin(&TFieldIdentifier::new("geospatial_statistics", TType::Struct, 17))?;
       fld_var.write_to_out_protocol(o_prot)?;
       o_prot.write_field_end()?
     }
@@ -4103,8 +4740,23 @@ pub struct ColumnChunk {
   /// File where column data is stored.  If not set, assumed to be same file as
   /// metadata.  This path is relative to the current file.
   /// 
+  /// As of December 2025, the only known use-case for this field is writing summary
+  /// parquet files (i.e. "_metadata" files).  These files consolidate footers from
+  /// multiple parquet files to allow for efficient reading of footers to avoid file
+  /// listing costs and prune out files that do not need to be read based on statistics.
+  /// 
+  /// These files do not appear to have ever been formally specified in the specification.
+  /// and are potentially problematic from a correctness perspective [1].
+  /// 
+  /// [1] https://lists.apache.org/thread/ootf2kmyg3p01b1bvplpvp4ftd1bt72d
+  /// 
+  /// There is no other known usage of this field. Specifically, there are no known
+  /// reference implementations that will read externally stored column data if this field is populated
+  /// within a standard parquet file. Making use of the field for this purpose is
+  /// not considered part of the Parquet specification.
+  /// 
   pub file_path: Option<String>,
-  /// Deprecated: Byte offset in file_path to the ColumnMetaData
+  /// DEPRECATED: Byte offset in file_path to the ColumnMetaData
   /// 
   /// Past use of this field has been inconsistent, with some implementations
   /// using it to point to the ColumnMetaData and some using it to point to
@@ -4471,12 +5123,90 @@ impl TSerializable for TypeDefinedOrder {
 }
 
 //
+// IEEE754TotalOrder
+//
+
+/// Empty struct to signal IEEE 754 total order for floating point types
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct IEEE754TotalOrder {
+}
+
+impl IEEE754TotalOrder {
+  pub fn new() -> IEEE754TotalOrder {
+    IEEE754TotalOrder {}
+  }
+}
+
+impl TSerializable for IEEE754TotalOrder {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<IEEE754TotalOrder> {
+    i_prot.read_struct_begin()?;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      i_prot.skip(field_ident.field_type)?;
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    let ret = IEEE754TotalOrder {};
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("IEEE754TotalOrder");
+    o_prot.write_struct_begin(&struct_ident)?;
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
+// Int96TimestampOrder
+//
+
+/// Empty struct to signal chronological ordering of physical type INT96
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct Int96TimestampOrder {
+}
+
+impl Int96TimestampOrder {
+  pub fn new() -> Int96TimestampOrder {
+    Int96TimestampOrder {}
+  }
+}
+
+impl TSerializable for Int96TimestampOrder {
+  fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> thrift::Result<Int96TimestampOrder> {
+    i_prot.read_struct_begin()?;
+    loop {
+      let field_ident = i_prot.read_field_begin()?;
+      if field_ident.field_type == TType::Stop {
+        break;
+      }
+      i_prot.skip(field_ident.field_type)?;
+      i_prot.read_field_end()?;
+    }
+    i_prot.read_struct_end()?;
+    let ret = Int96TimestampOrder {};
+    Ok(ret)
+  }
+  fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> thrift::Result<()> {
+    let struct_ident = TStructIdentifier::new("Int96TimestampOrder");
+    o_prot.write_struct_begin(&struct_ident)?;
+    o_prot.write_field_stop()?;
+    o_prot.write_struct_end()
+  }
+}
+
+//
 // ColumnOrder
 //
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ColumnOrder {
   TYPEORDER(TypeDefinedOrder),
+  IEEE754TOTALORDER(IEEE754TotalOrder),
+  INT96TIMESTAMPORDER(Int96TimestampOrder),
 }
 
 impl TSerializable for ColumnOrder {
@@ -4496,6 +5226,20 @@ impl TSerializable for ColumnOrder {
           let val = TypeDefinedOrder::read_from_in_protocol(i_prot)?;
           if ret.is_none() {
             ret = Some(ColumnOrder::TYPEORDER(val));
+          }
+          received_field_count += 1;
+        },
+        2 => {
+          let val = IEEE754TotalOrder::read_from_in_protocol(i_prot)?;
+          if ret.is_none() {
+            ret = Some(ColumnOrder::IEEE754TOTALORDER(val));
+          }
+          received_field_count += 1;
+        },
+        3 => {
+          let val = Int96TimestampOrder::read_from_in_protocol(i_prot)?;
+          if ret.is_none() {
+            ret = Some(ColumnOrder::INT96TIMESTAMPORDER(val));
           }
           received_field_count += 1;
         },
@@ -4553,6 +5297,16 @@ impl TSerializable for ColumnOrder {
         f.write_to_out_protocol(o_prot)?;
         o_prot.write_field_end()?;
       },
+      ColumnOrder::IEEE754TOTALORDER(ref f) => {
+        o_prot.write_field_begin(&TFieldIdentifier::new("IEEE_754_TOTAL_ORDER", TType::Struct, 2))?;
+        f.write_to_out_protocol(o_prot)?;
+        o_prot.write_field_end()?;
+      },
+      ColumnOrder::INT96TIMESTAMPORDER(ref f) => {
+        o_prot.write_field_begin(&TFieldIdentifier::new("INT96_TIMESTAMP_ORDER", TType::Struct, 3))?;
+        f.write_to_out_protocol(o_prot)?;
+        o_prot.write_field_end()?;
+      },
     }
     o_prot.write_field_stop()?;
     o_prot.write_struct_end()
@@ -4567,8 +5321,8 @@ impl TSerializable for ColumnOrder {
 pub struct PageLocation {
   /// Offset of the page in the file *
   pub offset: i64,
-  /// Size of the page, including header. Sum of compressed_page_size and header
-  /// length
+  /// Size of the page, including header. Equal to the sum of the page's
+  /// PageHeader.compressed_page_size and the size of the serialized PageHeader.
   pub compressed_page_size: i32,
   /// Index within the RowGroup of the first row of the page. When an
   /// OffsetIndex is present, pages must begin on row boundaries
@@ -4661,7 +5415,7 @@ pub struct OffsetIndex {
   pub page_locations: Vec<PageLocation>,
   /// Unencoded/uncompressed size for BYTE_ARRAY types.
   /// 
-  /// See documention for unencoded_byte_array_data_bytes in SizeStatistics for
+  /// See documentation for unencoded_byte_array_data_bytes in SizeStatistics for
   /// more details on this field.
   pub unencoded_byte_array_data_bytes: Option<Vec<i64>>,
 }
@@ -4756,11 +5510,30 @@ pub struct ColumnIndex {
   /// Two lists containing lower and upper bounds for the values of each page
   /// determined by the ColumnOrder of the column. These may be the actual
   /// minimum and maximum values found on a page, but can also be (more compact)
-  /// values that do not exist on a page. For example, instead of storing ""Blart
+  /// values that do not exist on a page. For example, instead of storing "Blart
   /// Versenwald III", a writer may set min_values[i]="B", max_values[i]="C".
   /// Such more compact values must still be valid values within the column's
   /// logical type. Readers must make sure that list entries are populated before
   /// using them by inspecting null_pages.
+  /// 
+  /// For columns of physical type FLOAT or DOUBLE, or logical type FLOAT16,
+  /// NaN values are not to be included in these bounds. If all non-null values
+  /// of a page are NaN, then a writer must do the following:
+  /// - If the order of this column is TYPE_ORDER, then a column index must
+  ///   not be written for this column chunk. While this is unfortunate for
+  ///   performance, it is necessary to avoid conflict with legacy files that
+  ///   still included NaN in min_values and max_values even if the page had
+  ///   non-NaN values. To mitigate this, IEEE754_TOTAL_ORDER is recommended.
+  /// - If the order of this column is IEEE754_TOTAL_ORDER, then min_values[i]
+  ///   and max_values[i] of that page must be set to the smallest and largest
+  ///   NaN values as defined by IEEE 754 total order.
+  /// 
+  /// For columns of physical type INT96, the writer must do the following:
+  /// - If the order of this column is not INT96_TIMESTAMP_ORDER, then a column
+  ///   index must not be written for this column chunk.
+  /// - If the order of this column is INT96_TIMESTAMP_ORDER, the min_values[i]
+  ///   and max_values[i] of that page must be set to the smallest and largest
+  ///   values as defined by the INT96 chronological timestamp ordering.
   pub min_values: Vec<Vec<u8>>,
   pub max_values: Vec<Vec<u8>>,
   /// Stores whether both min_values and max_values are ordered and if so, in
@@ -4792,10 +5565,15 @@ pub struct ColumnIndex {
   /// Same as repetition_level_histograms except for definitions levels.
   /// 
   pub definition_level_histograms: Option<Vec<i64>>,
+  /// A list containing the number of NaN values for each page. Only present
+  /// for columns of physical type FLOAT or DOUBLE, or logical type FLOAT16.
+  /// If this field is not present, readers MUST assume that there might be
+  /// NaN values in any page.
+  pub nan_counts: Option<Vec<i64>>,
 }
 
 impl ColumnIndex {
-  pub fn new<F5, F6, F7>(null_pages: Vec<bool>, min_values: Vec<Vec<u8>>, max_values: Vec<Vec<u8>>, boundary_order: BoundaryOrder, null_counts: F5, repetition_level_histograms: F6, definition_level_histograms: F7) -> ColumnIndex where F5: Into<Option<Vec<i64>>>, F6: Into<Option<Vec<i64>>>, F7: Into<Option<Vec<i64>>> {
+  pub fn new<F5, F6, F7, F8>(null_pages: Vec<bool>, min_values: Vec<Vec<u8>>, max_values: Vec<Vec<u8>>, boundary_order: BoundaryOrder, null_counts: F5, repetition_level_histograms: F6, definition_level_histograms: F7, nan_counts: F8) -> ColumnIndex where F5: Into<Option<Vec<i64>>>, F6: Into<Option<Vec<i64>>>, F7: Into<Option<Vec<i64>>>, F8: Into<Option<Vec<i64>>> {
     ColumnIndex {
       null_pages,
       min_values,
@@ -4804,6 +5582,7 @@ impl ColumnIndex {
       null_counts: null_counts.into(),
       repetition_level_histograms: repetition_level_histograms.into(),
       definition_level_histograms: definition_level_histograms.into(),
+      nan_counts: nan_counts.into(),
     }
   }
 }
@@ -4818,6 +5597,7 @@ impl TSerializable for ColumnIndex {
     let mut f_5: Option<Vec<i64>> = None;
     let mut f_6: Option<Vec<i64>> = None;
     let mut f_7: Option<Vec<i64>> = None;
+    let mut f_8: Option<Vec<i64>> = None;
     loop {
       let field_ident = i_prot.read_field_begin()?;
       if field_ident.field_type == TType::Stop {
@@ -4853,6 +5633,10 @@ impl TSerializable for ColumnIndex {
           let val: Vec<i64> = i_prot.read_list()?;
           f_7 = Some(val);
         },
+        8 => {
+          let val: Vec<i64> = i_prot.read_list()?;
+          f_8 = Some(val);
+        },
         _ => {
           i_prot.skip(field_ident.field_type)?;
         },
@@ -4872,6 +5656,7 @@ impl TSerializable for ColumnIndex {
       null_counts: f_5,
       repetition_level_histograms: f_6,
       definition_level_histograms: f_7,
+      nan_counts: f_8,
     };
     Ok(ret)
   }
@@ -4922,6 +5707,15 @@ impl TSerializable for ColumnIndex {
     }
     if let Some(ref fld_var) = self.definition_level_histograms {
       o_prot.write_field_begin(&TFieldIdentifier::new("definition_level_histograms", TType::List, 7))?;
+      o_prot.write_list_begin(&TListIdentifier::new(TType::I64, fld_var.len().try_into()?))?;
+      for e in fld_var {
+        o_prot.write_i64(*e)?;
+      }
+      o_prot.write_list_end()?;
+      o_prot.write_field_end()?
+    }
+    if let Some(ref fld_var) = self.nan_counts {
+      o_prot.write_field_begin(&TFieldIdentifier::new("nan_counts", TType::List, 8))?;
       o_prot.write_list_begin(&TListIdentifier::new(TType::I64, fld_var.len().try_into()?))?;
       for e in fld_var {
         o_prot.write_i64(*e)?;
@@ -5217,7 +6011,13 @@ impl TSerializable for EncryptionAlgorithm {
 /// Description for file metadata
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FileMetaData {
-  /// Version of this file *
+  /// Version of this file
+  /// 
+  /// As of December 2025, there is no agreed upon consensus of what constitutes
+  /// version 2 of the file. For maximum compatibility with readers, writers should
+  /// always populate "1" for version. For maximum compatibility with writers,
+  /// readers should accept "1" and "2" interchangeably.  All other versions are
+  /// reserved for potential future use-cases.
   pub version: i32,
   /// Parquet schema for this file.  This schema contains metadata for all the columns.
   /// The schema is represented as a tree with a single root.  The nodes of the tree
@@ -5240,7 +6040,7 @@ pub struct FileMetaData {
   /// Sort order used for the min_value and max_value fields in the Statistics
   /// objects and the min_values and max_values fields in the ColumnIndex
   /// objects of each column in this file. Sort orders are listed in the order
-  /// matching the columns in the schema. The indexes are not necessary the same
+  /// matching the columns in the schema. The indexes are not necessarily the same
   /// though, because only leaf nodes of the schema are represented in the list
   /// of sort orders.
   /// 
