@@ -29,65 +29,41 @@ pub use compact::TCompactInputProtocol;
 mod compact_write;
 pub use compact_write::TCompactOutputProtocol;
 
-#[cfg(feature = "async")]
-#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
-mod stream;
-#[cfg(feature = "async")]
-#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
-pub use stream::{AsyncReadThrift, TInputStreamProtocol, TOutputStreamProtocol};
-
-#[cfg(feature = "async")]
-#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
-mod compact_stream;
-#[cfg(feature = "async")]
-#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
-pub use compact_stream::TCompactInputStreamProtocol;
-
-#[cfg(feature = "async")]
-#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
-mod compact_stream_write;
-#[cfg(feature = "async")]
-#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
-pub use compact_stream_write::TCompactOutputStreamProtocol;
-
 // Default maximum depth to which `TInputProtocol::skip` will skip a Thrift
 // field. A default is necessary because Thrift structs or collections may
 // contain nested structs and collections, which could result in indefinite
 // recursion.
 const MAXIMUM_SKIP_DEPTH: i8 = 64;
 
-pub trait ReadThrift: Sized {
+/// Reads and writes a Thrift type. Implemented by all generated types.
+pub trait TSerializable: Sized {
     fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> crate::thrift::Result<Self>;
+    fn write_to_out_protocol<T: TOutputProtocol>(
+        &self,
+        o_prot: &mut T,
+    ) -> crate::thrift::Result<()>;
 }
 
-impl ReadThrift for String {
-    fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> crate::thrift::Result<Self> {
-        i_prot.read_string()
-    }
+// List elements of base types, for `TInputProtocol::read_list`.
+macro_rules! impl_base_tserializable {
+    ($($t:ty, $read:ident, $write:ident($($deref:tt)?);)*) => {$(
+        impl TSerializable for $t {
+            fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> crate::thrift::Result<Self> {
+                i_prot.$read()
+            }
+            fn write_to_out_protocol<T: TOutputProtocol>(&self, o_prot: &mut T) -> crate::thrift::Result<()> {
+                o_prot.$write($($deref)?self)
+            }
+        }
+    )*};
 }
 
-impl ReadThrift for bool {
-    fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> crate::thrift::Result<Self> {
-        i_prot.read_bool()
-    }
-}
-
-impl ReadThrift for u8 {
-    fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> crate::thrift::Result<Self> {
-        i_prot.read_byte()
-    }
-}
-
-impl ReadThrift for i64 {
-    fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> crate::thrift::Result<Self> {
-        i_prot.read_i64()
-    }
-}
-
-impl ReadThrift for Vec<u8> {
-    fn read_from_in_protocol<T: TInputProtocol>(i_prot: &mut T) -> crate::thrift::Result<Self> {
-        i_prot.read_bytes()
-    }
+impl_base_tserializable! {
+    String, read_string, write_string();
+    bool, read_bool, write_bool(*);
+    i32, read_i32, write_i32(*);
+    i64, read_i64, write_i64(*);
+    Vec<u8>, read_bytes, write_bytes();
 }
 
 /// Converts a stream of bytes into Thrift identifiers, primitives,
@@ -209,7 +185,7 @@ pub trait TInputProtocol: Sized {
         }
     }
 
-    fn read_list<P: ReadThrift>(&mut self) -> crate::thrift::Result<Vec<P>> {
+    fn read_list<P: TSerializable>(&mut self) -> crate::thrift::Result<Vec<P>> {
         let list_ident = self.read_list_begin()?;
         let mut val: Vec<P> = Vec::with_capacity(list_ident.size as usize);
         for _ in 0..list_ident.size {
@@ -243,54 +219,49 @@ pub trait TInputProtocol: Sized {
 /// instance and its underlying transport should be terminated.
 pub trait TOutputProtocol {
     /// Write the beginning of a Thrift message.
-    fn write_message_begin(
-        &mut self,
-        identifier: &TMessageIdentifier,
-    ) -> crate::thrift::Result<usize>;
+    fn write_message_begin(&mut self, identifier: &TMessageIdentifier)
+        -> crate::thrift::Result<()>;
     /// Write the end of a Thrift message.
-    fn write_message_end(&mut self) -> crate::thrift::Result<usize>;
+    fn write_message_end(&mut self) -> crate::thrift::Result<()>;
     /// Write the beginning of a Thrift struct.
-    fn write_struct_begin(
-        &mut self,
-        identifier: &TStructIdentifier,
-    ) -> crate::thrift::Result<usize>;
+    fn write_struct_begin(&mut self, identifier: &TStructIdentifier) -> crate::thrift::Result<()>;
     /// Write the end of a Thrift struct.
-    fn write_struct_end(&mut self) -> crate::thrift::Result<usize>;
+    fn write_struct_end(&mut self) -> crate::thrift::Result<()>;
     /// Write the beginning of a Thrift field.
-    fn write_field_begin(&mut self, identifier: &TFieldIdentifier) -> crate::thrift::Result<usize>;
+    fn write_field_begin(&mut self, identifier: &TFieldIdentifier) -> crate::thrift::Result<()>;
     /// Write the end of a Thrift field.
-    fn write_field_end(&mut self) -> crate::thrift::Result<usize>;
+    fn write_field_end(&mut self) -> crate::thrift::Result<()>;
     /// Write a STOP field indicating that all the fields in a struct have been
     /// written.
-    fn write_field_stop(&mut self) -> crate::thrift::Result<usize>;
+    fn write_field_stop(&mut self) -> crate::thrift::Result<()>;
     /// Write a bool.
-    fn write_bool(&mut self, b: bool) -> crate::thrift::Result<usize>;
+    fn write_bool(&mut self, b: bool) -> crate::thrift::Result<()>;
     /// Write a fixed-length byte array.
-    fn write_bytes(&mut self, b: &[u8]) -> crate::thrift::Result<usize>;
+    fn write_bytes(&mut self, b: &[u8]) -> crate::thrift::Result<()>;
     /// Write an 8-bit signed integer.
-    fn write_i8(&mut self, i: i8) -> crate::thrift::Result<usize>;
+    fn write_i8(&mut self, i: i8) -> crate::thrift::Result<()>;
     /// Write a 16-bit signed integer.
-    fn write_i16(&mut self, i: i16) -> crate::thrift::Result<usize>;
+    fn write_i16(&mut self, i: i16) -> crate::thrift::Result<()>;
     /// Write a 32-bit signed integer.
-    fn write_i32(&mut self, i: i32) -> crate::thrift::Result<usize>;
+    fn write_i32(&mut self, i: i32) -> crate::thrift::Result<()>;
     /// Write a 64-bit signed integer.
-    fn write_i64(&mut self, i: i64) -> crate::thrift::Result<usize>;
+    fn write_i64(&mut self, i: i64) -> crate::thrift::Result<()>;
     /// Write a 64-bit float.
-    fn write_double(&mut self, d: f64) -> crate::thrift::Result<usize>;
+    fn write_double(&mut self, d: f64) -> crate::thrift::Result<()>;
     /// Write a fixed-length string.
-    fn write_string(&mut self, s: &str) -> crate::thrift::Result<usize>;
+    fn write_string(&mut self, s: &str) -> crate::thrift::Result<()>;
     /// Write the beginning of a list.
-    fn write_list_begin(&mut self, identifier: &TListIdentifier) -> crate::thrift::Result<usize>;
+    fn write_list_begin(&mut self, identifier: &TListIdentifier) -> crate::thrift::Result<()>;
     /// Write the end of a list.
-    fn write_list_end(&mut self) -> crate::thrift::Result<usize>;
+    fn write_list_end(&mut self) -> crate::thrift::Result<()>;
     /// Write the beginning of a set.
-    fn write_set_begin(&mut self, identifier: &TSetIdentifier) -> crate::thrift::Result<usize>;
+    fn write_set_begin(&mut self, identifier: &TSetIdentifier) -> crate::thrift::Result<()>;
     /// Write the end of a set.
-    fn write_set_end(&mut self) -> crate::thrift::Result<usize>;
+    fn write_set_end(&mut self) -> crate::thrift::Result<()>;
     /// Write the beginning of a map.
-    fn write_map_begin(&mut self, identifier: &TMapIdentifier) -> crate::thrift::Result<usize>;
+    fn write_map_begin(&mut self, identifier: &TMapIdentifier) -> crate::thrift::Result<()>;
     /// Write the end of a map.
-    fn write_map_end(&mut self) -> crate::thrift::Result<usize>;
+    fn write_map_end(&mut self) -> crate::thrift::Result<()>;
     /// Flush buffered bytes to the underlying transport.
     fn flush(&mut self) -> crate::thrift::Result<()>;
 
@@ -300,7 +271,7 @@ pub trait TOutputProtocol {
     /// Write an unsigned byte.
     ///
     /// This method should **never** be used in generated code.
-    fn write_byte(&mut self, b: u8) -> crate::thrift::Result<usize>; // FIXME: REMOVE
+    fn write_byte(&mut self, b: u8) -> crate::thrift::Result<()>; // FIXME: REMOVE
 }
 
 impl<P> TInputProtocol for Box<P>
@@ -399,90 +370,87 @@ where
     fn write_message_begin(
         &mut self,
         identifier: &TMessageIdentifier,
-    ) -> crate::thrift::Result<usize> {
+    ) -> crate::thrift::Result<()> {
         (**self).write_message_begin(identifier)
     }
 
-    fn write_message_end(&mut self) -> crate::thrift::Result<usize> {
+    fn write_message_end(&mut self) -> crate::thrift::Result<()> {
         (**self).write_message_end()
     }
 
-    fn write_struct_begin(
-        &mut self,
-        identifier: &TStructIdentifier,
-    ) -> crate::thrift::Result<usize> {
+    fn write_struct_begin(&mut self, identifier: &TStructIdentifier) -> crate::thrift::Result<()> {
         (**self).write_struct_begin(identifier)
     }
 
-    fn write_struct_end(&mut self) -> crate::thrift::Result<usize> {
+    fn write_struct_end(&mut self) -> crate::thrift::Result<()> {
         (**self).write_struct_end()
     }
 
-    fn write_field_begin(&mut self, identifier: &TFieldIdentifier) -> crate::thrift::Result<usize> {
+    fn write_field_begin(&mut self, identifier: &TFieldIdentifier) -> crate::thrift::Result<()> {
         (**self).write_field_begin(identifier)
     }
 
-    fn write_field_end(&mut self) -> crate::thrift::Result<usize> {
+    fn write_field_end(&mut self) -> crate::thrift::Result<()> {
         (**self).write_field_end()
     }
 
-    fn write_field_stop(&mut self) -> crate::thrift::Result<usize> {
+    fn write_field_stop(&mut self) -> crate::thrift::Result<()> {
         (**self).write_field_stop()
     }
 
-    fn write_bool(&mut self, b: bool) -> crate::thrift::Result<usize> {
+    fn write_bool(&mut self, b: bool) -> crate::thrift::Result<()> {
         (**self).write_bool(b)
     }
 
-    fn write_bytes(&mut self, b: &[u8]) -> crate::thrift::Result<usize> {
+    fn write_bytes(&mut self, b: &[u8]) -> crate::thrift::Result<()> {
         (**self).write_bytes(b)
     }
 
-    fn write_i8(&mut self, i: i8) -> crate::thrift::Result<usize> {
+    fn write_i8(&mut self, i: i8) -> crate::thrift::Result<()> {
         (**self).write_i8(i)
     }
 
-    fn write_i16(&mut self, i: i16) -> crate::thrift::Result<usize> {
+    fn write_i16(&mut self, i: i16) -> crate::thrift::Result<()> {
         (**self).write_i16(i)
     }
 
-    fn write_i32(&mut self, i: i32) -> crate::thrift::Result<usize> {
+    fn write_i32(&mut self, i: i32) -> crate::thrift::Result<()> {
         (**self).write_i32(i)
     }
 
-    fn write_i64(&mut self, i: i64) -> crate::thrift::Result<usize> {
+    fn write_i64(&mut self, i: i64) -> crate::thrift::Result<()> {
         (**self).write_i64(i)
     }
 
-    fn write_double(&mut self, d: f64) -> crate::thrift::Result<usize> {
+    fn write_double(&mut self, d: f64) -> crate::thrift::Result<()> {
         (**self).write_double(d)
     }
 
-    fn write_string(&mut self, s: &str) -> crate::thrift::Result<usize> {
+    fn write_string(&mut self, s: &str) -> crate::thrift::Result<()> {
         (**self).write_string(s)
     }
 
-    fn write_list_begin(&mut self, identifier: &TListIdentifier) -> crate::thrift::Result<usize> {
+    fn write_list_begin(&mut self, identifier: &TListIdentifier) -> crate::thrift::Result<()> {
         (**self).write_list_begin(identifier)
     }
 
-    fn write_list_end(&mut self) -> crate::thrift::Result<usize> {
+    fn write_list_end(&mut self) -> crate::thrift::Result<()> {
         (**self).write_list_end()
     }
 
-    fn write_set_begin(&mut self, identifier: &TSetIdentifier) -> crate::thrift::Result<usize> {
+    fn write_set_begin(&mut self, identifier: &TSetIdentifier) -> crate::thrift::Result<()> {
         (**self).write_set_begin(identifier)
     }
 
-    fn write_set_end(&mut self) -> crate::thrift::Result<usize> {
+    fn write_set_end(&mut self) -> crate::thrift::Result<()> {
         (**self).write_set_end()
     }
 
-    fn write_map_begin(&mut self, identifier: &TMapIdentifier) -> crate::thrift::Result<usize> {
+    fn write_map_begin(&mut self, identifier: &TMapIdentifier) -> crate::thrift::Result<()> {
         (**self).write_map_begin(identifier)
     }
 
-    fn write_map_end(&mut self) -> crate::thrift::Result<usize> {
+    fn write_map_end(&mut self) -> crate::thrift::Result<()> {
         (**self).write_map_end()
     }
 
@@ -490,7 +458,7 @@ where
         (**self).flush()
     }
 
-    fn write_byte(&mut self, b: u8) -> crate::thrift::Result<usize> {
+    fn write_byte(&mut self, b: u8) -> crate::thrift::Result<()> {
         (**self).write_byte(b)
     }
 }

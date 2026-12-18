@@ -1,3 +1,20 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements. See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership. The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License. You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 use std::convert::{From, TryInto};
 use std::io::Write;
 
@@ -41,33 +58,29 @@ where
     }
 
     // FIXME: field_type as unconstrained u8 is bad
-    fn write_field_header(&mut self, field_type: u8, field_id: i16) -> Result<usize> {
-        let mut written = 0;
-
+    fn write_field_header(&mut self, field_type: u8, field_id: i16) -> Result<()> {
         let field_delta = field_id - self.last_write_field_id;
         if field_delta > 0 && field_delta < 15 {
-            written += self.write_byte(((field_delta as u8) << 4) | field_type)?;
+            self.write_byte(((field_delta as u8) << 4) | field_type)?;
         } else {
-            written += self.write_byte(field_type)?;
-            written += self.write_i16(field_id)?;
+            self.write_byte(field_type)?;
+            self.write_i16(field_id)?;
         }
         self.last_write_field_id = field_id;
-        Ok(written)
+        Ok(())
     }
 
-    fn write_list_set_begin(&mut self, element_type: TType, element_count: u32) -> Result<usize> {
-        let mut written = 0;
-
+    fn write_list_set_begin(&mut self, element_type: TType, element_count: u32) -> Result<()> {
         let elem_identifier = collection_type_to_u8(element_type);
         if element_count <= 14 {
             let header = (element_count as u8) << 4 | elem_identifier;
-            written += self.write_byte(header)?;
+            self.write_byte(header)
         } else {
             let header = 0xF0 | elem_identifier;
-            written += self.write_byte(header)?;
-            written += self.transport.write_varint(element_count)?;
+            self.write_byte(header)?;
+            self.transport.write_varint(element_count)?;
+            Ok(())
         }
-        Ok(written)
     }
 
     fn assert_no_pending_bool_write(&self) {
@@ -81,36 +94,34 @@ impl<T> TOutputProtocol for TCompactOutputProtocol<T>
 where
     T: Write,
 {
-    fn write_message_begin(&mut self, identifier: &TMessageIdentifier) -> Result<usize> {
-        let mut written = 0;
-        written += self.write_byte(COMPACT_PROTOCOL_ID)?;
-        written += self.write_byte((u8::from(identifier.message_type) << 5) | COMPACT_VERSION)?;
-        written += self.transport.write_varint(identifier.sequence_number)?;
-        written += self.write_string(&identifier.name)?;
-        Ok(written)
+    fn write_message_begin(&mut self, identifier: &TMessageIdentifier) -> Result<()> {
+        self.write_byte(COMPACT_PROTOCOL_ID)?;
+        self.write_byte((u8::from(identifier.message_type) << 5) | COMPACT_VERSION)?;
+        self.transport.write_varint(identifier.sequence_number)?;
+        self.write_string(&identifier.name)
     }
 
-    fn write_message_end(&mut self) -> Result<usize> {
+    fn write_message_end(&mut self) -> Result<()> {
         self.assert_no_pending_bool_write();
-        Ok(0)
+        Ok(())
     }
 
-    fn write_struct_begin(&mut self, _: &TStructIdentifier) -> Result<usize> {
+    fn write_struct_begin(&mut self, _: &TStructIdentifier) -> Result<()> {
         self.write_field_id_stack.push(self.last_write_field_id);
         self.last_write_field_id = 0;
-        Ok(0)
+        Ok(())
     }
 
-    fn write_struct_end(&mut self) -> Result<usize> {
+    fn write_struct_end(&mut self) -> Result<()> {
         self.assert_no_pending_bool_write();
         self.last_write_field_id = self
             .write_field_id_stack
             .pop()
             .expect("should have previous field ids");
-        Ok(0)
+        Ok(())
     }
 
-    fn write_field_begin(&mut self, identifier: &TFieldIdentifier) -> Result<usize> {
+    fn write_field_begin(&mut self, identifier: &TFieldIdentifier) -> Result<()> {
         match identifier.field_type {
             TType::Bool => {
                 if self.pending_write_bool_field_identifier.is_some() {
@@ -121,7 +132,7 @@ where
                     )
                 }
                 self.pending_write_bool_field_identifier = Some(identifier.clone());
-                Ok(0)
+                Ok(())
             }
             _ => {
                 let field_type = type_to_u8(identifier.field_type);
@@ -131,17 +142,17 @@ where
         }
     }
 
-    fn write_field_end(&mut self) -> Result<usize> {
+    fn write_field_end(&mut self) -> Result<()> {
         self.assert_no_pending_bool_write();
-        Ok(0)
+        Ok(())
     }
 
-    fn write_field_stop(&mut self) -> Result<usize> {
+    fn write_field_stop(&mut self) -> Result<()> {
         self.assert_no_pending_bool_write();
         self.write_byte(type_to_u8(TType::Stop))
     }
 
-    fn write_bool(&mut self, b: bool) -> Result<usize> {
+    fn write_bool(&mut self, b: bool) -> Result<()> {
         match self.pending_write_bool_field_identifier.take() {
             Some(pending) => {
                 let field_id = pending.id.expect("bool field should have a field id");
@@ -158,62 +169,62 @@ where
         }
     }
 
-    fn write_bytes(&mut self, b: &[u8]) -> Result<usize> {
-        let mut written = 0;
-        written += self.transport.write_varint::<u32>(b.len().try_into()?)?;
+    fn write_bytes(&mut self, b: &[u8]) -> Result<()> {
+        self.transport.write_varint::<u32>(b.len().try_into()?)?;
         self.transport.write_all(b)?;
-        written += b.len();
-        Ok(written)
+        Ok(())
     }
 
-    fn write_i8(&mut self, i: i8) -> Result<usize> {
+    fn write_i8(&mut self, i: i8) -> Result<()> {
         self.write_byte(i as u8)
     }
 
-    fn write_i16(&mut self, i: i16) -> Result<usize> {
-        self.transport.write_varint(i).map_err(From::from)
+    fn write_i16(&mut self, i: i16) -> Result<()> {
+        self.transport.write_varint(i)?;
+        Ok(())
     }
 
-    fn write_i32(&mut self, i: i32) -> Result<usize> {
-        self.transport.write_varint(i).map_err(From::from)
+    fn write_i32(&mut self, i: i32) -> Result<()> {
+        self.transport.write_varint(i)?;
+        Ok(())
     }
 
-    fn write_i64(&mut self, i: i64) -> Result<usize> {
-        self.transport.write_varint(i).map_err(From::from)
+    fn write_i64(&mut self, i: i64) -> Result<()> {
+        self.transport.write_varint(i)?;
+        Ok(())
     }
 
-    fn write_double(&mut self, d: f64) -> Result<usize> {
+    fn write_double(&mut self, d: f64) -> Result<()> {
         let bytes = d.to_le_bytes();
         self.transport.write_all(&bytes)?;
-        Ok(8)
+        Ok(())
     }
 
-    fn write_string(&mut self, s: &str) -> Result<usize> {
+    fn write_string(&mut self, s: &str) -> Result<()> {
         self.write_bytes(s.as_bytes())
     }
 
-    fn write_list_begin(&mut self, identifier: &TListIdentifier) -> Result<usize> {
+    fn write_list_begin(&mut self, identifier: &TListIdentifier) -> Result<()> {
         self.write_list_set_begin(identifier.element_type, identifier.size)
     }
 
-    fn write_list_end(&mut self) -> Result<usize> {
-        Ok(0)
+    fn write_list_end(&mut self) -> Result<()> {
+        Ok(())
     }
 
-    fn write_set_begin(&mut self, identifier: &TSetIdentifier) -> Result<usize> {
+    fn write_set_begin(&mut self, identifier: &TSetIdentifier) -> Result<()> {
         self.write_list_set_begin(identifier.element_type, identifier.size)
     }
 
-    fn write_set_end(&mut self) -> Result<usize> {
-        Ok(0)
+    fn write_set_end(&mut self) -> Result<()> {
+        Ok(())
     }
 
-    fn write_map_begin(&mut self, identifier: &TMapIdentifier) -> Result<usize> {
+    fn write_map_begin(&mut self, identifier: &TMapIdentifier) -> Result<()> {
         if identifier.size == 0 {
             self.write_byte(0)
         } else {
-            let mut written = 0;
-            written += self.transport.write_varint(identifier.size)?;
+            self.transport.write_varint(identifier.size)?;
 
             let key_type = identifier
                 .key_type
@@ -226,13 +237,12 @@ where
             let val_type_byte = collection_type_to_u8(val_type);
 
             let map_type_header = key_type_byte | val_type_byte;
-            written += self.write_byte(map_type_header)?;
-            Ok(written)
+            self.write_byte(map_type_header)
         }
     }
 
-    fn write_map_end(&mut self) -> Result<usize> {
-        Ok(0)
+    fn write_map_end(&mut self) -> Result<()> {
+        Ok(())
     }
 
     fn flush(&mut self) -> Result<()> {
@@ -242,8 +252,8 @@ where
     // utility
     //
 
-    fn write_byte(&mut self, b: u8) -> Result<usize> {
-        self.transport.write(&[b]).map_err(From::from)
+    fn write_byte(&mut self, b: u8) -> Result<()> {
+        self.transport.write_all(&[b]).map_err(From::from)
     }
 }
 
